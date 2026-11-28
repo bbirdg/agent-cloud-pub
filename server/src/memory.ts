@@ -418,15 +418,18 @@ export async function weekInMemory(db: D1Database, now = new Date()): Promise<st
   const weekAgo = new Date(now.getTime() - 7 * 86_400_000).toISOString();
   const monthBefore = new Date(now.getTime() - 37 * 86_400_000).toISOString();
   const marks = NOTE_ACTIONS.map(() => "?").join(", ");
-  // agent-cloud's own jobs (the bin, a backup restore) are listed but never marked new: only unknown writers are.
+  // agent-cloud's own jobs (the bin, a backup restore) are listed but never marked new: only unknown writers are. A
+  // memory with no changes from before this week has no baseline, so nobody in it is marked new.
   const system = systemActors().map(() => "?").join(", ");
   const { results: writers } = await db
     .prepare(
       `SELECT actor, COUNT(*) AS changes, SUM(action = 'delete') AS deleted, SUM(action = 'purge') AS erased, SUM(action = 'link') AS linked,
-              actor NOT IN (${system}) AND NOT EXISTS (SELECT 1 FROM audit p WHERE p.actor = a.actor AND p.at >= ? AND p.at < ? AND p.action IN (${marks})) AS new_writer
+              actor NOT IN (${system})
+                AND EXISTS (SELECT 1 FROM audit h WHERE h.at < ? AND h.action IN (${marks}))
+                AND NOT EXISTS (SELECT 1 FROM audit p WHERE p.actor = a.actor AND p.at >= ? AND p.at < ? AND p.action IN (${marks})) AS new_writer
          FROM audit a WHERE at >= ? AND action IN (${marks}) GROUP BY actor ORDER BY new_writer DESC, changes DESC LIMIT 10`,
     )
-    .bind(...systemActors(), monthBefore, weekAgo, ...NOTE_ACTIONS, weekAgo, ...NOTE_ACTIONS)
+    .bind(...systemActors(), weekAgo, ...NOTE_ACTIONS, monthBefore, weekAgo, ...NOTE_ACTIONS, weekAgo, ...NOTE_ACTIONS)
     .all<{ actor: string; changes: number; deleted: number; erased: number; linked: number; new_writer: number }>();
   // The newest device events, shown oldest first.
   const { results: devices } = await db

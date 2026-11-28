@@ -171,6 +171,14 @@ describe("this week in memory", () => {
     expect(lines.join("\n")).not.toContain("backup");
   });
 
+  it("marks nobody new in a memory with no changes from before this week (no baseline yet)", async () => {
+    await log("bbg-pc", "create", 3);
+    await log("github:owner", "link", 1, "C:/work/repo");
+    const lines = await weekInMemory(env.DB, now);
+    expect(lines).toContain("- bbg-pc: 1 change");
+    expect(lines).toContain("- github:owner: 1 change (1 folder/repo link)");
+  });
+
   it("never hides a new writer behind busy ones, and shows the newest device events", async () => {
     for (let w = 0; w < 12; w++) {
       await log(`busy-${w}`, "create", 20);

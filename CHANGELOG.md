@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+
+- The weekly summary no longer marks every writer "NEW" in a memory younger than a week: with no changes from before
+  this week there's nothing to compare against, so nobody is marked new until there is.
+
 ## 0.3.0
 
 - Read-only device tokens: `agent-cloud device add <name> --scope read` (and `--save-as NAME`). Such an agent recalls
