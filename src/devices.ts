@@ -1,9 +1,11 @@
 /**
- * Device tokens: one per PC (scope "full": agents, the session hook, setup) or for the backup workflow (scope
- * "backup": export routes only). Only a token's SHA-256 is stored; the token is shown once, or saved straight to
- * this PC (--save) or handed to another command (--stdout), never both shown and saved.
+ * Device tokens: one per PC (scope "full": agents, the session hook, setup), read-only ones for agents you trust
+ * less (scope "read": they recall memory but never change it), or one for the backup workflow (scope "backup":
+ * export routes only). Only a token's SHA-256 is stored; the token is shown once, or saved straight to this PC
+ * (--save as AGENT_MEMORY_TOKEN, --save-as NAME for another secret name) or handed to another command (--stdout),
+ * never both shown and saved.
  *
- *   agent-cloud device add <name> [--scope backup] [--save | --stdout]
+ *   agent-cloud device add <name> [--scope full|read|backup] [--save | --save-as NAME | --stdout]
  *   agent-cloud device list
  *   agent-cloud device revoke <name>
  *   add --local to use the local dev database instead of the deployed one.
@@ -29,17 +31,19 @@ export async function main(args: string[]): Promise<void> {
     const out = wrangler(project, ["d1", "execute", settings.memory.d1.name, target, "--json", "--command", command], { input: "" });
     return JSON.parse(out) as { results: Record<string, unknown>[]; meta?: { changes?: number } }[];
   };
-  const [action, name] = args.filter((a, i) => !a.startsWith("--") && !args[i - 1]?.match(/^--(scope|project)$/));
+  const [action, name] = args.filter((a, i) => !a.startsWith("--") && !args[i - 1]?.match(/^--(scope|project|save-as)$/));
 
   if (action === "add" || action === "issue") {
     if (!name) throw new Error("Name the device: agent-cloud device add <name>");
     const scope = value("--scope") ?? "full";
-    if (scope !== "full" && scope !== "backup") throw new Error("--scope is full or backup");
+    if (scope !== "full" && scope !== "read" && scope !== "backup") throw new Error("--scope is full, read or backup");
+    const saveAs = args.includes("--save") ? "AGENT_MEMORY_TOKEN" : value("--save-as");
+    if (saveAs !== undefined && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(saveAs)) throw new Error("--save-as takes a secret name (letters, digits, _)");
     const token = issue(d1, name, scope);
     if (args.includes("--stdout")) return void process.stdout.write(token);
-    if (args.includes("--save")) {
-      saveSecret("AGENT_MEMORY_TOKEN", token);
-      return console.log(`Device "${name}" added (${scope}) and saved on this PC. Restart your agents.`);
+    if (saveAs) {
+      saveSecret(saveAs, token);
+      return console.log(`Device "${name}" added (${scope}) and saved on this PC as ${saveAs}. Run \`agent-cloud sync --apply\`, then restart your agents.`);
     }
     console.log(`Device "${name}" added (${scope}). Its token, shown only now:\n\n  ${token}\n`);
     console.log("On that PC, save it with:  npx agent-cloud secret set AGENT_MEMORY_TOKEN   (then paste it)");
@@ -63,7 +67,7 @@ export async function main(args: string[]): Promise<void> {
 }
 
 /** Adds a device and returns its token. */
-export function issue(d1: (command: string) => unknown, name: string, scope: "full" | "backup"): string {
+export function issue(d1: (command: string) => unknown, name: string, scope: "full" | "read" | "backup"): string {
   const { token, hash } = newToken();
   d1(
     `INSERT INTO devices (id, name, token_hash, scope) VALUES (${sql(randomUUID())}, ${sql(name)}, '${hash}', '${scope}'); ` +

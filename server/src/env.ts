@@ -29,4 +29,6 @@ export interface Actor {
   name: string;
   /** Stable identity for binding confirmations: device id, or "github:<numeric user id>". */
   id?: string;
+  /** A device with a read-only token: it may read memory but never change it. */
+  readOnly?: boolean;
 }

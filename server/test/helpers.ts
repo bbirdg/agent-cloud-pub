@@ -5,7 +5,7 @@ import { sha256Hex } from "../src/auth";
 export const BASE = "http://localhost:8787";
 export const TOKEN = "amem_test-token-0123456789abcdefghijklmnop";
 
-export async function addDevice(name: string, token: string, opts: { revoked?: boolean; scope?: "full" | "backup" } = {}) {
+export async function addDevice(name: string, token: string, opts: { revoked?: boolean; scope?: "full" | "read" | "backup" } = {}) {
   await env.DB.prepare("INSERT INTO devices (id, name, token_hash, revoked_at, scope) VALUES (?, ?, ?, ?, ?)")
     .bind(crypto.randomUUID(), name, await sha256Hex(token), opts.revoked ? new Date().toISOString() : null, opts.scope ?? "full")
     .run();

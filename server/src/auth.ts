@@ -62,11 +62,12 @@ export async function sha256Hex(value: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export type DeviceScope = "full" | "backup";
+export type DeviceScope = "full" | "read" | "backup";
 
 /**
  * Returns the device for a valid, unrevoked token whose scope is allowed here ("full" devices may do
- * everything; "backup" devices only reach the /export routes). Touches last_used_at at most once an hour.
+ * everything; "read" devices may read memory but never change it; "backup" devices only reach the /export
+ * routes). Touches last_used_at at most once an hour.
  */
 export async function validateDeviceToken(db: D1Database, token: string, allowed: DeviceScope[] = ["full"]): Promise<Actor | null> {
   if (!token.startsWith(DEVICE_TOKEN_PREFIX)) return null;
@@ -79,7 +80,7 @@ export async function validateDeviceToken(db: D1Database, token: string, allowed
   if (!device.last_used_at || Date.now() - Date.parse(device.last_used_at) > 3600_000) {
     await db.prepare("UPDATE devices SET last_used_at = ? WHERE id = ?").bind(new Date().toISOString(), device.id).run();
   }
-  return { kind: "device", name: device.name, id: device.id };
+  return { kind: "device", name: device.name, id: device.id, ...(device.scope === "read" ? { readOnly: true } : {}) };
 }
 
 export function bearerToken(request: Request): string | null {

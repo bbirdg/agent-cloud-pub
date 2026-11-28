@@ -41,7 +41,7 @@ function failure(error: unknown): CallToolResult {
  */
 function tool<A>(body: (args: A, actor: Actor, ctx: ServerContext) => Promise<string | CallToolResult | InputRequiredResult>) {
   return async (args: A, ctx: ServerContext): Promise<CallToolResult | InputRequiredResult> => {
-    const actor = (getMcpAuthContext()?.props as Actor | undefined) ?? { kind: "device", name: "unknown" };
+    const actor = currentCaller();
     try {
       const result = await body(args, actor, ctx);
       return typeof result === "string" ? text(result) : result;
@@ -56,15 +56,32 @@ const typeEnum = z.enum(NOTE_TYPES);
 /** Without a confirmation form, a note must have sat in the bin this long before it can be erased for good. */
 const PURGE_WITHOUT_FORM_HOURS = 24;
 
-/** One MCP server per request (createMcpHandler is stateless). */
+const READ_ONLY_ERROR = "This device has read-only access to memory: it can't save, change or delete anything. Tell the user what you would have saved instead.";
+
+/** Who is calling. No auth context never happens behind the resource server; if it ever did, the caller may only read. */
+export function currentCaller(): Actor {
+  return (getMcpAuthContext()?.props as Actor | undefined) ?? { kind: "device", name: "unknown", readOnly: true };
+}
+
+/** Refuses every change from a read-only device (the tools aren't even listed for one; this is the backstop). */
+export function writable(actor: Actor): void {
+  if (actor.readOnly) throw new MemoryError(READ_ONLY_ERROR);
+}
+
+/** One MCP server per request (createMcpHandler is stateless), shaped for the caller: read-only devices get no write tools. */
 export async function createServer(): Promise<McpServer> {
   const db = env.DB;
   const codec = stateCodec(env.MCP_STATE_SECRET);
+  const readOnly = currentCaller().readOnly === true;
+  const writeTools: { remove(): void }[] = [];
   const server = new McpServer(
     { name: "agent-memory", version: "0.1.0" },
     // verify runs before a handler whenever a retry echoes requestState: tampered, expired or another caller's
     // state is refused with -32602 and never reaches the tool.
-    { instructions: SERVER_INSTRUCTIONS, ...(codec && { requestState: { verify: codec.verify } }) },
+    {
+      instructions: readOnly ? `${SERVER_INSTRUCTIONS}\n${READ_ONLY_ERROR}` : SERVER_INSTRUCTIONS,
+      ...(codec && { requestState: { verify: codec.verify } }),
+    },
   );
 
   server.registerTool(
@@ -82,7 +99,7 @@ export async function createServer(): Promise<McpServer> {
       // Claude Code: load this tool upfront even when tool search defers the others, since every session starts with it.
       _meta: { "anthropic/alwaysLoad": true },
     },
-    tool(async ({ project, cwd, git_remote }) => buildContext(db, { project, cwd, gitRemote: git_remote })),
+    tool(async ({ project, cwd, git_remote }, actor) => buildContext(db, { project, cwd, gitRemote: git_remote, readOnly: actor.readOnly })),
   );
 
   server.registerTool(
@@ -122,7 +139,7 @@ export async function createServer(): Promise<McpServer> {
     tool(async ({ ids, with_history }) => readNotes(db, ids, with_history)),
   );
 
-  server.registerTool(
+  writeTools.push(server.registerTool(
     "memory_save",
     {
       _meta: { ui: { visibility: ["model"] } },
@@ -140,6 +157,7 @@ export async function createServer(): Promise<McpServer> {
       }),
     },
     tool(async (args, actor) => {
+      writable(actor);
       const result = await saveNote(db, actor, {
         project: args.project,
         name: args.name,
@@ -161,9 +179,9 @@ export async function createServer(): Promise<McpServer> {
       }
       return lines.join("\n");
     }),
-  );
+  ));
 
-  server.registerTool(
+  writeTools.push(server.registerTool(
     "memory_set_status",
     {
       title: "Mute, delete, restore or roll back a note",
@@ -178,10 +196,11 @@ export async function createServer(): Promise<McpServer> {
       annotations: { destructiveHint: true },
     },
     tool(async ({ id, action, reason, to_version }, actor) => {
+      writable(actor);
       const n = await setStatus(db, actor, { ref: id, action, reason, toVersion: to_version });
       return `${n.project}/${n.id} is now ${n.status}${n.status_reason ? ` (${n.status_reason})` : ""}, version ${n.version}.`;
     }),
-  );
+  ));
 
   server.registerTool(
     "memory_projects",
@@ -198,6 +217,7 @@ export async function createServer(): Promise<McpServer> {
       }),
     },
     tool(async ({ project, link_cwd, git_remote, create, title }, actor) => {
+      if (create || link_cwd || git_remote) writable(actor);
       const lines: string[] = [];
       if (create) {
         if (!project) throw new MemoryError("create needs project (the new key) and title.");
@@ -216,7 +236,7 @@ export async function createServer(): Promise<McpServer> {
     }),
   );
 
-  server.registerTool(
+  writeTools.push(server.registerTool(
     "memory_purge",
     {
       title: "Permanently erase a note from the bin",
@@ -235,6 +255,7 @@ export async function createServer(): Promise<McpServer> {
       _meta: { ui: { visibility: ["model"] } },
     },
     tool(async ({ id, confirm, no_form }, actor, ctx) => {
+      writable(actor);
       if (!codec) throw new MemoryError("memory_purge is turned off: the server has no MCP_STATE_SECRET configured.");
       const note = await getBinnedNote(db, id);
       const ref = `${note.project}/${note.id}`;
@@ -257,9 +278,9 @@ export async function createServer(): Promise<McpServer> {
       await purgeNote(db, actor, note);
       return `Erased ${ref} and its history. The backup repo's history and D1 Time Travel (30 days) still hold the text.`;
     }),
-  );
+  ));
 
-  server.registerTool(
+  writeTools.push(server.registerTool(
     "memory_maintenance",
     {
       title: "Check and tidy the memory store",
@@ -268,9 +289,10 @@ export async function createServer(): Promise<McpServer> {
       inputSchema: z.object({}),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     },
-    tool(async (args, _actor, ctx) =>
+    tool(async (args, actor, ctx) => {
+      writable(actor);
       // Bounded work (one index rebuild, two meta reads, one capped query), so one invocation can finish it.
-      runAsTaskIfAccepted(db, ctx, "memory_maintenance", args, async () => {
+      return runAsTaskIfAccepted(db, ctx, "memory_maintenance", args, async () => {
         const indexed = await rebuildSearchIndex(db);
         const backup = await backupStatus(db);
         const duplicates = await findDuplicateNames(db);
@@ -282,9 +304,10 @@ export async function createServer(): Promise<McpServer> {
           for (const d of duplicates) lines.push(`- ${d.project}: "${d.name}" — ${d.ids.map((i) => `${d.project}/${i}`).join(", ")}`);
         }
         return text(lines.join("\n"));
-      }),
-    ),
-  );
+      });
+    }),
+  ));
+  if (readOnly) for (const t of writeTools) t.remove();
 
   registerTaskHandlers(server, db);
   await registerBrowser(server, db, text);

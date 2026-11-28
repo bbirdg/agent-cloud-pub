@@ -57,7 +57,7 @@ sync [--apply] [--adopt]  preview / write every agent's files
 deploy [--dry-run]        redeploy the memory server (after changing config/skills or updating agent-cloud)
 skills [update [--yes]]   check / update the skills in config/skills-vendor.json
 off [memory|all] / on     unplug this PC (test an agent without your setup) and plug it back in
-device add|list|revoke    device tokens: one per PC, or a backup-only one
+device add|list|revoke    device tokens: one per PC, read-only ones, or a backup-only one
 secret set|list           secrets on this PC
 adopt-mcp [--write]       bring MCP servers you added straight to an agent into the catalog
 restore                   restore memory from the backup branch
@@ -70,6 +70,19 @@ turns Claude Code's built-in memory off, so agents run as if agent-cloud were ne
 `npx agent-cloud off memory` keeps your rules, skills and servers but leaves memory out. `npx agent-cloud on`
 brings it all back. It only affects this PC. Connectors you added on claude.ai belong to your account, not the PC:
 for a one-off clean Claude Code session, `claude --safe-mode` with `ENABLE_CLAUDEAI_MCP_SERVERS=false`.
+
+## An agent you trust less
+
+Give it a read-only token: it recalls your memory, but the server refuses every change it tries. For example, for
+Codex on this PC:
+
+```sh
+npx agent-cloud device add codex-read --scope read --save-as AGENT_MEMORY_READ_TOKEN
+```
+
+Then give that agent its own entry in `config/mcp/catalog.json` (`"codex": { ...the memory server, with
+"Authorization": "Bearer ${env:AGENT_MEMORY_READ_TOKEN}" }`) and run `npx agent-cloud sync --apply`.
+See [SECURITY.md](SECURITY.md) for what agent-cloud protects against and what it can't.
 
 ## How it works
 

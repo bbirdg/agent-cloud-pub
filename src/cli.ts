@@ -23,7 +23,8 @@ Everyday (run inside your agent-cloud folder)
   on                         plug it back in
 
 Devices and secrets
-  device add <name> [--scope backup] [--save] [--stdout]   a token for a PC (--save: this PC) or the backup
+  device add <name> [--scope full|read|backup] [--save | --save-as NAME | --stdout]
+                             a token for a PC (--save: this PC), a read-only one for agents you trust less, or the backup
   device list | device revoke <name>
   secret set <NAME>          save a secret on this PC (read from the input, never echoed)
   secret list                names of the secrets saved on this PC

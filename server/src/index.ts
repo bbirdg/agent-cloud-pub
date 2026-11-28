@@ -32,7 +32,8 @@ const mcpResource = new OAuthResourceServer<Env, Actor>({
   validateToken: (env) => async (resource, token) => {
     // Device tokens are recognized by shape and never sent to the authorization server.
     if (token.startsWith(DEVICE_TOKEN_PREFIX)) {
-      const actor = await validateDeviceToken(env.DB, token);
+      // Full and read-only devices; the tools themselves refuse every change from a read-only one.
+      const actor = await validateDeviceToken(env.DB, token, ["full", "read"]);
       return actor ? { props: actor, audience: resource, scope: SCOPES, userId: actor.name } : null;
     }
     return authorizationServer.validateToken(resource, token, env);
@@ -50,15 +51,18 @@ async function isDevice(request: Request, env: Env, allowed: DeviceScope[] = ["f
   return token ? validateDeviceToken(env.DB, token, allowed) : null;
 }
 
-const unauthorized = () =>new Response("Unauthorized", { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
+const unauthorized = () => new Response("Unauthorized", { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
 
+/** The session hook's index (read-only, so read-only devices get it too). */
 async function handleContext(request: Request, env: Env): Promise<Response> {
-  if (!(await isDevice(request, env))) return unauthorized();
+  const device = await isDevice(request, env, ["full", "read"]);
+  if (!device) return unauthorized();
   const params = new URL(request.url).searchParams;
   const body = await buildContext(env.DB, {
     project: params.get("project") ?? undefined,
     cwd: params.get("cwd") ?? undefined,
     gitRemote: params.get("remote") ?? undefined,
+    readOnly: device.readOnly,
   });
   return new Response(body, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
 }

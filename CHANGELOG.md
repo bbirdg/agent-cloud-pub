@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.0
+
+- Read-only device tokens: `agent-cloud device add <name> --scope read` (and `--save-as NAME`). Such an agent recalls
+  memory, gets the session index, and is told it's read-only; the server lists no write tools for it and refuses
+  every change.
+- The server refuses notes that contain the common forms of a command that downloads and runs code (`curl … | bash`,
+  `irm … | iex`, encoded PowerShell), like it refuses keys and passwords: every agent reads memory, so it never holds
+  run-this commands. It's a narrow filter, not a sandbox; install one-liners are refused too (link the install page).
+- Each session opens with the last 7 days of memory changes per writer (notes, new projects, folder and repo links); a
+  writer new this week is marked, and devices added or revoked are listed.
+- SECURITY.md says what agent-cloud protects against and what it can't.
+- Database update (applied by `agent-cloud deploy`): the devices table takes the new scope; the change log is indexed.
+
 ## 0.2.0
 
 - The bin empties itself: once a day, notes deleted more than 14 days ago are erased for good. Change it with
