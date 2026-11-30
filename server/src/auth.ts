@@ -21,7 +21,7 @@ export const mcpResourceUrl = () => `${env.PUBLIC_URL}/mcp`;
 const ALLOWED_REDIRECT_HOSTS = new Set(["claude.ai", "claude.com"]);
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-export function isAllowedRedirect(uri: string): boolean {
+function isAllowedRedirect(uri: string): boolean {
   try {
     const url = new URL(uri);
     if (url.protocol === "https:" && ALLOWED_REDIRECT_HOSTS.has(url.hostname)) return true;

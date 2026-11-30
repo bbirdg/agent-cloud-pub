@@ -80,7 +80,7 @@ export async function modernRpc(
 }
 
 /** Routes the SDK client's HTTP calls into this Worker in-process, with the device token and Host header. */
-export function workerFetch(token: string) {
+function workerFetch(token: string) {
   return (url: string | URL, init?: RequestInit) => {
     const headers = new Headers(init?.headers);
     headers.set("Authorization", `Bearer ${token}`);

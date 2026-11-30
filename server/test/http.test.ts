@@ -36,7 +36,7 @@ describe("auth on /mcp", () => {
       name: "memory_save",
       arguments: { project: "_global", name: "Reply style", description: "Short answers", type: "user", body: "Keep answers short." },
     });
-    expect(saved.json.result.content[0].text).toContain("Saved _global/reply-style");
+    expect(saved.json.result.content[0].text).toContain("Created _global/reply-style (new note).");
     const row = await env.DB.prepare("SELECT updated_by FROM notes WHERE id = 'reply-style'").first<{ updated_by: string }>();
     expect(row?.updated_by).toBe("codex-pc");
 
@@ -45,6 +45,31 @@ describe("auth on /mcp", () => {
       arguments: { project: "_global", name: "Key", description: "x", type: "reference", body: "sk-ant-abcdefghijklmnopqrstuvwxyz" },
     });
     expect(refused.json.result.isError).toBe(true);
+  });
+
+  it("says plainly what a save did: created (with similar notes by title), updated (which fields), or no change", async () => {
+    await addDevice("codex-pc", GOOD);
+    const save = async (args: Record<string, unknown>) =>
+      (await rpc(GOOD, "tools/call", { name: "memory_save", arguments: { project: "_global", type: "feedback", ...args } })).json.result.content[0].text as string;
+    const base = { name: "Subscribe asks", description: "Integrated asks", body: "Never generic." };
+    expect(await save(base)).toBe("Created _global/subscribe-asks (new note).");
+    expect(await save({ ...base, name: "Subscribe asks for shorts", description: "Shorts only" })).toBe(
+      "Created _global/subscribe-asks-for-shorts (new note).\n" +
+        "Similar notes; if one already says this, update that one instead and delete this one:\n" +
+        "- _global/subscribe-asks: Subscribe asks",
+    );
+    expect(await save({ ...base, id: "subscribe-asks", expected_version: 1, body: "Long videos only." })).toBe(
+      "Updated _global/subscribe-asks: version 1 → 2 (changed: body).",
+    );
+    expect(await save({ ...base, id: "subscribe-asks", expected_version: 2, body: "Long videos only." })).toBe(
+      "No change: _global/subscribe-asks already says this (version 2).",
+    );
+    // Saving the same text again wrote nothing: still version 2, one history row, one update in the change log.
+    expect(await env.DB.prepare("SELECT version FROM notes WHERE id = 'subscribe-asks'").first()).toEqual({ version: 2 });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM note_versions WHERE id = 'subscribe-asks'").first()).toEqual({ n: 1 });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM audit WHERE note_id = 'subscribe-asks' AND action = 'update'").first()).toEqual({ n: 1 });
+    // A stale version is still a conflict, even when the text is the same.
+    expect(await save({ ...base, id: "subscribe-asks", expected_version: 1, body: "Long videos only." })).toMatch(/^CONFLICT: _global\/subscribe-asks is now at version 2/);
   });
 
   it("publishes protected resource metadata pointing at this server", async () => {

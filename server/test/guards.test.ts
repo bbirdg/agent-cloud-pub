@@ -34,7 +34,7 @@ describe("read-only devices", () => {
   });
 
   it("can read and search, but never write: not even by calling a write tool by name", async () => {
-    expect((await save(TOKEN, "Shared fact.")).json.result.content[0].text).toContain("Saved");
+    expect((await save(TOKEN, "Shared fact.")).json.result.content[0].text).toContain("Created _global/a-note");
     const before = await env.DB.prepare("SELECT status, version FROM notes WHERE id = 'a-note'").first();
     const auditBefore = await env.DB.prepare("SELECT COUNT(*) AS n FROM audit").first<{ n: number }>();
     expect((await call(READ, "memory_search", { query: "shared" })).json.result.content[0].text).toContain("A note");

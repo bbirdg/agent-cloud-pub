@@ -188,7 +188,7 @@ export function replaceFile(file: string, text: string, opts: { private?: boolea
 }
 
 /** Readable by this user only (macOS/Linux; Windows keeps it in the user's own profile). For files holding secrets. */
-export function makePrivate(file: string): void {
+function makePrivate(file: string): void {
   if (process.platform === "win32") return;
   try {
     chmodSync(file, 0o600);

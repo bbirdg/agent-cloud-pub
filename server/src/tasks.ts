@@ -16,10 +16,10 @@ import { z } from "zod";
  * get a task; everyone else gets the result inline, exactly as before.
  */
 
-export const TASKS_EXTENSION_ID = "io.modelcontextprotocol/tasks";
+const TASKS_EXTENSION_ID = "io.modelcontextprotocol/tasks";
 /** Kept for two hours after creation (clients may resume a session and ask again later). */
-export const TASK_TTL_MS = 2 * 3600 * 1000;
-export const TASK_POLL_INTERVAL_MS = 2000;
+const TASK_TTL_MS = 2 * 3600 * 1000;
+const TASK_POLL_INTERVAL_MS = 2000;
 /** Tool work here is short and bounded; a task silent for this long is not running any more. */
 const STALE_MS = 2 * 60 * 1000;
 
@@ -42,14 +42,14 @@ const isExpired = (task: Pick<TaskRow, "created_at" | "ttl_ms">, now: Date) =>
   task.ttl_ms !== null && Date.parse(task.created_at) + task.ttl_ms <= now.getTime();
 
 /** Deletes tasks past their time to live. */
-export async function expireTasks(db: D1Database, now = new Date()): Promise<void> {
+async function expireTasks(db: D1Database, now = new Date()): Promise<void> {
   await db
     .prepare("DELETE FROM tasks WHERE ttl_ms IS NOT NULL AND (julianday(?) - julianday(created_at)) * 86400000.0 >= ttl_ms")
     .bind(now.toISOString())
     .run();
 }
 
-export async function createTask(db: D1Database, tool: string, input: unknown, now = new Date()): Promise<TaskRow> {
+async function createTask(db: D1Database, tool: string, input: unknown, now = new Date()): Promise<TaskRow> {
   await expireTasks(db, now);
   const at = now.toISOString();
   const row = await db
@@ -66,7 +66,7 @@ export async function createTask(db: D1Database, tool: string, input: unknown, n
  * The task, or null when unknown or expired. A task still "working" with no update for STALE_MS lost its run (the
  * runtime ended the waitUntil work), so it is reported failed instead of being polled until it expires.
  */
-export async function getTask(db: D1Database, id: string, now = new Date()): Promise<TaskRow | null> {
+async function getTask(db: D1Database, id: string, now = new Date()): Promise<TaskRow | null> {
   // Expired rows go on every read too, not only when a new task starts (results can contain note names).
   await expireTasks(db, now);
   const row = await db.prepare("SELECT * FROM tasks WHERE id = ?").bind(id).first<TaskRow>();
@@ -97,7 +97,7 @@ export async function finishTask(
 }
 
 /** Marks a running task cancelled (cooperative: the work may still finish, but its result is dropped). */
-export async function cancelTask(db: D1Database, id: string, now = new Date()): Promise<TaskRow | null> {
+async function cancelTask(db: D1Database, id: string, now = new Date()): Promise<TaskRow | null> {
   await db
     .prepare("UPDATE tasks SET status = 'cancelled', updated_at = ? WHERE id = ? AND status IN ('working', 'input_required')")
     .bind(now.toISOString(), id)
@@ -106,7 +106,7 @@ export async function cancelTask(db: D1Database, id: string, now = new Date()): 
 }
 
 /** The task as the extension's wire object (resultType is added by the caller or the SDK). */
-export function taskView(task: TaskRow): Record<string, unknown> {
+function taskView(task: TaskRow): Record<string, unknown> {
   const view: Record<string, unknown> = {
     taskId: task.id,
     status: task.status,
@@ -122,7 +122,7 @@ export function taskView(task: TaskRow): Record<string, unknown> {
 }
 
 /** Whether the client declared the tasks extension on this request (2026-07-28 per-request capabilities). */
-export function clientAcceptsTasks(ctx: ServerContext): boolean {
+function clientAcceptsTasks(ctx: ServerContext): boolean {
   const envelope = ctx.mcpReq.envelope as Record<string, unknown> | undefined;
   const caps = envelope?.[CLIENT_CAPABILITIES_META_KEY] as ClientCapabilities | undefined;
   return caps?.extensions?.[TASKS_EXTENSION_ID] !== undefined;

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.2
+
+- `memory_save` says plainly what it did: `Created <note> (new note)`, `Updated <note>: version 1 → 2 (changed: body)`,
+  or `No change: <note> already says this`. A new note's similar notes are listed by title only, as something to check.
+- Saving a note with the same text again writes nothing (no new version, no change-log entry).
+- Internal cleanup: helpers used in only one file are no longer exported.
+
 ## 0.3.1
 
 - The weekly summary no longer marks every writer "NEW" in a memory younger than a week: with no changes from before

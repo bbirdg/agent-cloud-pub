@@ -7,7 +7,7 @@
  *   - pointerMd()    the memory section the CLI writes into every agent's rules file
  */
 
-export const MEMORY_RULES = `You have a persistent memory shared by every agent and PC: the \`agent-memory\` MCP server. Use it instead of any local or built-in memory.
+const MEMORY_RULES = `You have a persistent memory shared by every agent and PC: the \`agent-memory\` MCP server. Use it instead of any local or built-in memory.
 - Start of work: call memory_context (pass the current folder as cwd, and git_remote if known; with no folder, pass project when the user names one). When the topic shifts mid-session, use memory_search before answering from scratch.
 - Remember on your own, without being asked, whatever will help in a future conversation: who the user is and how they work (user); corrections they give AND approaches they confirm (feedback); goals, decisions, deadlines and constraints not visible in the code (project, absolute dates); where outside things live (reference). Most sessions save nothing; save when it's worth it, and tell the user in one short line ("Saved to memory: …").
 - Don't save what the code, git history or rules files already say, or what only matters to this conversation. If asked to remember such a thing, ask what was non-obvious about it and save that.

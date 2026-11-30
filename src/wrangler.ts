@@ -50,7 +50,7 @@ export function writeWranglerConfig(project: string, s: Settings): string {
 }
 
 /** Path to Wrangler's own CLI script (run with node, so no shell is needed on Windows). */
-export function wranglerBin(): string {
+function wranglerBin(): string {
   const require = createRequire(path.join(packageRoot, "package.json"));
   return path.join(path.dirname(require.resolve("wrangler/package.json")), "bin", "wrangler.js");
 }
