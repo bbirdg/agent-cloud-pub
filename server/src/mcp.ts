@@ -149,14 +149,22 @@ export async function createServer(): Promise<McpServer> {
     "memory_read",
     {
       title: "Read notes",
-      description: "Full text of notes by reference 'project/id' (bare id works when unique). with_history lists earlier versions.",
+      description: "Full text of notes by reference 'project/id' (bare id works when unique): `id` for one note, `ids` for several. with_history lists earlier versions.",
       inputSchema: z.object({
-        ids: z.array(z.string()).min(1).max(20),
+        id: z.string().optional().describe("One note, e.g. 'my-app/reply-style'."),
+        ids: z.array(z.string()).min(1).max(20).optional().describe("Several notes at once."),
         with_history: z.boolean().optional(),
       }),
       annotations: { readOnlyHint: true },
     },
-    tool(async ({ ids, with_history }) => readNotes(db, ids, with_history)),
+    // Both `id` and `ids`: every other memory tool takes `id`, so agents calling before they've seen this schema
+    // guess `id`; refusing it failed about a quarter of all reads.
+    tool(async ({ id, ids, with_history }) => {
+      const refs = [...(id ? [id] : []), ...(ids ?? [])];
+      if (!refs.length) throw new MemoryError("Pass id ('project/id') for one note, or ids for several.");
+      if (refs.length > 20) throw new MemoryError("Read at most 20 notes at once.");
+      return readNotes(db, refs, with_history);
+    }),
   );
 
   writeTools.push(server.registerTool(

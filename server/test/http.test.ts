@@ -72,6 +72,21 @@ describe("auth on /mcp", () => {
     expect(await save({ ...base, id: "subscribe-asks", expected_version: 1, body: "Long videos only." })).toMatch(/^CONFLICT: _global\/subscribe-asks is now at version 2/);
   });
 
+  it("memory_read takes `id` like every other memory tool, or `ids` for several", async () => {
+    await addDevice("codex-pc", GOOD);
+    for (const name of ["One", "Two"]) {
+      await rpc(GOOD, "tools/call", { name: "memory_save", arguments: { project: "_global", name, description: "d", type: "user", body: `${name} body.` } });
+    }
+    const read = async (args: Record<string, unknown>) => (await rpc(GOOD, "tools/call", { name: "memory_read", arguments: args })).json.result;
+    expect((await read({ id: "_global/one" })).content[0].text).toContain("One body.");
+    const both = (await read({ ids: ["_global/one", "_global/two"] })).content[0].text;
+    expect(both).toContain("One body.");
+    expect(both).toContain("Two body.");
+    const none = await read({});
+    expect(none.isError).toBe(true);
+    expect(none.content[0].text).toContain("Pass id");
+  });
+
   it("publishes protected resource metadata pointing at this server", async () => {
     const response = await exports.default.fetch(`${BASE}/.well-known/oauth-protected-resource/mcp`);
     expect(response.status).toBe(200);

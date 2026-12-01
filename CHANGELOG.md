@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.3
+
+- `memory_read` takes `id` for one note, like every other memory tool (`ids` still reads several). Agents that call a
+  tool before loading its schema guessed `id`, and about a quarter of reads failed with a validation error.
+- The memory rules name each tool's arguments, so agents stop guessing (`title`, `summary` or `content` for a save).
+  Run `agent-cloud sync --apply` after updating: the rules in each agent's file changed.
+
 ## 0.3.2
 
 - `memory_save` says plainly what it did: `Created <note> (new note)`, `Updated <note>: version 1 → 2 (changed: body)`,
