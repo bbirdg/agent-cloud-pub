@@ -12,7 +12,7 @@ import path from "node:path";
 
 export const hash = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 
-export type Status = "create" | "update" | "unchanged" | "adopt" | "remove" | "conflict" | "unmanaged" | "skip";
+type Status = "create" | "update" | "unchanged" | "adopt" | "remove" | "conflict" | "unmanaged" | "skip";
 
 export interface Change {
   id: string;

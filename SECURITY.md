@@ -16,7 +16,9 @@ tab. Please don't open a public issue for it.
   (`curl … | bash`, `irm … | iex`, encoded PowerShell; it can't catch every way of writing one, and it refuses install
   one-liners too: point a note at the install page instead). Each session opens with the last week's changes
   per writer (a new writer is marked), so a change you don't recognise stands out. Every edit keeps its history and
-  can be rolled back.
+  can be rolled back. A project's handoff note (`current-work`) is shown in full at session start rather than as one
+  index line, so the same checks apply to it, it's capped at 2,000 characters, and it is labelled with who wrote it,
+  when, and "check it still holds".
 - **Agents you trust less.** Give them a read-only token (`agent-cloud device add <name> --scope read`): they recall
   memory but the server lets them change nothing, whatever they try.
 - **A lost device.** Revoke its token (`agent-cloud device revoke <name>`); only a token's SHA-256 is stored.

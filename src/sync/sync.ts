@@ -259,7 +259,7 @@ export async function main(args: string[]): Promise<void> {
 const firstLine = (e: unknown) => (e instanceof Error ? e.message : String(e)).split("\n")[0]!.replace(/^Command failed: .*/, "a command failed");
 
 /** The session hook command: this installed package's CLI, run by `node` from the agent's own PATH. */
-export function hookCommand(project: string): string {
+function hookCommand(project: string): string {
   const cli = path.join(project, "node_modules", ...PACKAGE_NAME.split("/"), "dist", "src", "cli.js");
   return `node "${cli}" hook`;
 }

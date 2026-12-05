@@ -23,9 +23,9 @@ const TASK_POLL_INTERVAL_MS = 2000;
 /** Tool work here is short and bounded; a task silent for this long is not running any more. */
 const STALE_MS = 2 * 60 * 1000;
 
-export type TaskStatus = "working" | "input_required" | "completed" | "failed" | "cancelled";
+type TaskStatus = "working" | "input_required" | "completed" | "failed" | "cancelled";
 
-export interface TaskRow {
+interface TaskRow {
   id: string;
   tool: string;
   status: TaskStatus;

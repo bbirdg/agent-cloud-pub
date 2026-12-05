@@ -133,7 +133,7 @@ function agentFileEntries(sync: Sync, prefix: string, dir: string, files: { file
 }
 
 /** A key inside a JSON object file (e.g. mcpServers.<name>), owned individually. */
-function jsonKeyEntry(id: string, file: string, keyPath: string[], desired: unknown | null): Entry {
+function jsonKeyEntry(id: string, file: string, keyPath: string[], desired: unknown | null, opts: { dropEmptyFile?: boolean } = {}): Entry {
   const load = () => (existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>) : {});
   const get = (obj: Record<string, unknown>) => keyPath.reduce<unknown>((o, k) => (o && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined), obj);
   return {
@@ -150,6 +150,7 @@ function jsonKeyEntry(id: string, file: string, keyPath: string[], desired: unkn
       const last = keyPath.at(-1)!;
       if (t === null) delete cur[last];
       else cur[last] = JSON.parse(t);
+      if (opts.dropEmptyFile && Object.keys(obj).length === 0) return writeText(file, null);
       // These files hold MCP servers, whose secrets are filled in: private, and never seen half-written.
       replaceFile(file, JSON.stringify(obj, null, 2) + "\n", { private: true });
     },
@@ -174,7 +175,7 @@ export function claudeCode(sync: Sync, c: Content): Entry[] {
   // Settings: our SessionStart hook and local auto-memory off (shared memory replaces it).
   const settings = path.join(base, "settings.json");
   entries.push(jsonKeyEntry("claude-code:setting:autoMemoryEnabled", settings, ["autoMemoryEnabled"], false));
-  entries.push(hookEntry(settings, c.hookCommand));
+  entries.push(hookEntry("claude-code:hook:session-start", settings, ["hooks", "SessionStart"], { hooks: [{ type: "command", command: c.hookCommand, timeout: 10 }] }, c.hookCommand));
 
   // MCP servers: user-scope entries in ~/.claude.json, which Claude Code itself keeps writing, so real runs go through
   // its own CLI (the documented way). Secrets stay ${NAME} references (see toClaude), never values on the command line.
@@ -231,7 +232,7 @@ export function claudeCode(sync: Sync, c: Content): Entry[] {
 }
 
 /** Stable JSON: keys sorted, empty arrays/objects and empty strings dropped. */
-export function canonical(value: unknown): string {
+function canonical(value: unknown): string {
   const clean = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.map(clean);
     if (v && typeof v === "object") {
@@ -248,30 +249,43 @@ export function canonical(value: unknown): string {
   return JSON.stringify(clean(value));
 }
 
-function hookEntry(settingsFile: string, command: string): Entry {
-  const load = () => (existsSync(settingsFile) ? (JSON.parse(readFileSync(settingsFile, "utf8")) as Record<string, any>) : {});
-  // Ours whichever project folder it points to: this package's installed CLI (`.../node_modules/@bbirdg/agent-cloud/dist/
-  // src/cli.js" hook`), exactly this run's command, or the hook-context.mjs of versions before the package. Nothing else.
-  const mine = /hook-context\.mjs"?\s*$|[\\/]node_modules[\\/]@bbirdg[\\/]agent-cloud[\\/]dist[\\/]src[\\/]cli\.js"?\s+hook\s*$/;
-  const ours = (g: any) => (g?.hooks ?? []).some((h: any) => typeof h.command === "string" && (h.command === command || mine.test(h.command)));
+/** Ours whichever project folder it points to: this package's installed CLI (`.../node_modules/@bbirdg/agent-cloud/dist/
+ * src/cli.js" hook [--agent x]`), exactly this run's command, or the hook-context.mjs of versions before the package. Nothing else. */
+const OUR_HOOK = /hook-context\.mjs"?\s*$|[\\/]node_modules[\\/]@bbirdg[\\/]agent-cloud[\\/]dist[\\/]src[\\/]cli\.js"?\s+hook(\s+--agent\s+[\w-]+)?\s*$/;
+
+/**
+ * Our session-start hook in a JSON hooks file whose event key holds a list of groups (Claude Code, Codex: groups with
+ * a `hooks` list; Cursor: the hooks themselves). Other tools' hooks in the same list are kept as they are.
+ * `top` are keys the file needs beside ours (Cursor's `version`), set only when missing. A `hooksFile` (only hooks, unlike
+ * Claude Code's settings) is removed when nothing but what we added is left.
+ */
+function hookEntry(id: string, file: string, listPath: [string, string], group: Record<string, unknown>, command: string, opts: { top?: Record<string, unknown>; hooksFile?: boolean } = {}): Entry {
+  const top = opts.top ?? {};
+  const load = () => (existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, any>) : {});
+  const commands = (g: any): unknown[] => (Array.isArray(g?.hooks) ? g.hooks.map((h: any) => h?.command) : [g?.command]);
+  const ours = (g: any) => commands(g).some((c) => typeof c === "string" && (c === command || OUR_HOOK.test(c)));
+  const [section, event] = listPath;
   return {
-    id: "claude-code:hook:session-start",
+    id,
     read: () => {
-      const group = (load().hooks?.SessionStart ?? []).find(ours);
-      return group ? JSON.stringify(group, null, 2) : null;
+      const g = (load()[section]?.[event] ?? []).find(ours);
+      return g ? JSON.stringify(g, null, 2) : null;
     },
-    desired: JSON.stringify({ hooks: [{ type: "command", command, timeout: 10 }] }, null, 2),
+    desired: JSON.stringify(group, null, 2),
     write: (t) => {
       const s = load();
-      s.hooks ??= {};
-      const others = (s.hooks.SessionStart ?? []).filter((g: any) => !ours(g));
-      s.hooks.SessionStart = t === null ? others : [...others, JSON.parse(t)];
-      if (s.hooks.SessionStart.length === 0) delete s.hooks.SessionStart;
-      if (Object.keys(s.hooks).length === 0) delete s.hooks;
-      writeText(settingsFile, JSON.stringify(s, null, 2) + "\n");
+      for (const [k, v] of Object.entries(top)) s[k] ??= v;
+      s[section] ??= {};
+      const others = (s[section][event] ?? []).filter((g: any) => !ours(g));
+      s[section][event] = t === null ? others : [...others, JSON.parse(t)];
+      if (s[section][event].length === 0) delete s[section][event];
+      if (Object.keys(s[section]).length === 0) delete s[section];
+      // A hooks-only file with nothing left but what we added: remove the file rather than leave an empty one behind.
+      if (opts.hooksFile && Object.entries(s).every(([k, v]) => k in top && canonical(v) === canonical(top[k]))) return writeText(file, null);
+      writeText(file, JSON.stringify(s, null, 2) + "\n");
     },
     adoptable: true,
-    backupFile: settingsFile,
+    backupFile: file,
   };
 }
 
@@ -282,6 +296,12 @@ export function codex(sync: Sync, c: Content): Entry[] {
   // Installed skills go to Codex's older folder, which Cursor doesn't read (~/.agents/skills would show them twice there).
   entries.push(...skillEntries(sync, "codex", path.join(c.home, CODEX_MIRROR_DIR), c.mirrored, "mirror-skill"));
   entries.push(...agentFileEntries(sync, "codex", path.join(base, "agents"), c.agents("codex")));
+  // Session start loads shared memory, as in Claude Code. Codex runs a new or changed hook only after the user trusts it
+  // (/hooks in the CLI, Settings > Hooks in the app). Its context cap is raised to fit the memory index.
+  const codexHook = `${c.hookCommand} --agent codex`;
+  entries.push(
+    hookEntry("codex:hook:session-start", path.join(base, "hooks.json"), ["hooks", "SessionStart"], { matcher: "startup|resume|clear", hooks: [{ type: "command", command: codexHook, timeoutSec: 10, additionalContextLimit: 30_000 }] }, codexHook, { hooksFile: true }),
+  );
 
   const config = path.join(base, "config.toml");
   const want = new Set<string>();
@@ -329,6 +349,11 @@ export function antigravity(sync: Sync, c: Content): Entry[] {
     ),
   );
 
+  // Session start loads shared memory. Antigravity's hooks.json maps hook names to events: "agent-cloud" is ours.
+  entries.push(
+    jsonKeyEntry("antigravity:hook:session-start", path.join(base, "config", "hooks.json"), ["agent-cloud"], { SessionStart: [{ type: "command", command: `${c.hookCommand} --agent antigravity`, timeout: 10 }] }, { dropEmptyFile: true }),
+  );
+
   const config = path.join(base, "config", "mcp_config.json");
   const want = new Set<string>();
   for (const [name, entry] of Object.entries(c.catalog.servers)) {
@@ -356,8 +381,12 @@ function toAntigravityRule(text: string): string {
 export function cursor(sync: Sync, c: Content): Entry[] {
   // Cursor reads ~/.claude/skills itself, so skills are not copied again. User Rules aren't a file:
   // the CLI prints the rules text to paste into Settings > Rules > User Rules when it changes.
+  const cursorHook = `${c.hookCommand} --agent cursor`;
+  const entries: Entry[] = [
+    // Session start loads shared memory, as in Claude Code.
+    hookEntry("cursor:hook:session-start", path.join(c.home, ".cursor", "hooks.json"), ["hooks", "sessionStart"], { command: cursorHook, timeout: 10 }, cursorHook, { top: { version: 1 }, hooksFile: true }),
+  ];
   const config = path.join(c.home, ".cursor", "mcp.json");
-  const entries: Entry[] = [];
   const want = new Set<string>();
   for (const [name, entry] of Object.entries(c.catalog.servers)) {
     const def = defFor(entry, "cursor");

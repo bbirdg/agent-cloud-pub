@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import type { Actor } from "../src/env";
 import {
+  HANDOFF_ID,
   MemoryError,
   buildContext,
   createProject,
@@ -174,6 +175,46 @@ describe("session context", () => {
     expect(none).toContain("No folder given");
     const named = await buildContext(db(), { project: "skyline" });
     expect(named).toContain("Skyline (skyline)");
+  });
+
+  it("shows the project's handoff note in full above the index, with its age and writer, and not in the list", async () => {
+    await seedProject();
+    await saveNote(db(), codex, note());
+    const handoff = { project: "skyline", name: "Current work", description: "Where work stands", type: "project" as const, id: HANDOFF_ID };
+    await saveNote(db(), claude, { ...handoff, body: "Done: URP switch.\nNext: bake lighting." });
+    await db().prepare("UPDATE notes SET updated_at = ? WHERE id = ?").bind("2026-12-01T10:00:00.000Z", HANDOFF_ID).run();
+    const ctx = await buildContext(db(), { project: "skyline" }, new Date("2026-12-04T09:00:00Z"));
+    expect(ctx).toContain(`## Where we left off (skyline/${HANDOFF_ID}, updated 2 days ago by claude-code-pc; check it still holds)\nDone: URP switch.\nNext: bake lighting.`);
+    expect(ctx.indexOf("Where we left off")).toBeLessThan(ctx.indexOf("(skyline/urp-render-pipeline)"));
+    expect(ctx).not.toContain(`(skyline/${HANDOFF_ID})`);
+    expect(ctx).toContain("## Skyline (1 notes)");
+    // In the bin, it's gone from the session start.
+    await setStatus(db(), claude, { ref: `skyline/${HANDOFF_ID}`, action: "delete" });
+    expect(await buildContext(db(), { project: "skyline" })).not.toContain("Where we left off");
+    // It's read in full at every start, so it must stay short, with or without an id.
+    await expect(saveNote(db(), codex, { ...handoff, id: "Current-Work", body: "x".repeat(2_001) })).rejects.toThrow(/under 2,000 characters/);
+    const { id: _, ...unnamed } = handoff;
+    await db().prepare("DELETE FROM notes WHERE id = ?").bind(HANDOFF_ID).run();
+    await expect(saveNote(db(), codex, { ...unnamed, body: "x".repeat(2_001) })).rejects.toThrow(/under 2,000 characters/);
+    // Any case of the id is the handoff note.
+    await saveNote(db(), codex, { ...handoff, id: "Current-Work", body: "Next: ship." });
+    expect(await buildContext(db(), { project: "skyline" })).toContain("Next: ship.");
+    // A global note with that id is an ordinary note.
+    await saveNote(db(), codex, { ...handoff, project: "_global", body: "global" });
+    expect(await buildContext(db(), { project: "skyline" })).toContain(`(_global/${HANDOFF_ID})`);
+  });
+
+  it("cuts a long handoff written before the limit, and leaves the index room", async () => {
+    await seedProject();
+    await saveNote(db(), codex, note());
+    await db()
+      .prepare("INSERT INTO notes (project, id, name, description, type, body) VALUES ('skyline', ?, 'Current work', 'x', 'project', ?)")
+      .bind(HANDOFF_ID, "y".repeat(60_000))
+      .run();
+    const ctx = await buildContext(db(), { project: "skyline" });
+    expect(ctx).toContain(`${"y".repeat(1_999)}…`);
+    expect(ctx).not.toContain("y".repeat(2_001));
+    expect(ctx).toContain("(skyline/urp-render-pipeline)");
   });
 
   it("matches git remotes in any URL form", async () => {

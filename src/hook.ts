@@ -1,5 +1,5 @@
 /**
- * Claude Code SessionStart hook (`agent-cloud hook`):
+ * Session-start hook (`agent-cloud hook [--agent codex|cursor|antigravity]`, Claude Code by default):
  * 1. loads the shared memory index for the session's folder into context,
  * 2. says in one line when project config changes or a new agent-cloud version wait to be applied, and
  * 3. once a day starts the installed-skills update in the background and says which updates wait for review.
@@ -10,11 +10,19 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { cliCommand, findProject, packageVersion, pcDir, readPcState, readSecretsFile, readSettings } from "./project.ts";
 
-export async function main(): Promise<void> {
+/** The hook's stdout: text in the form each agent adds to the session (Claude Code's for any other agent). */
+export function hookOutput(agent: string | undefined, text: string): string {
+  if (agent === "cursor") return JSON.stringify({ additional_context: text });
+  if (agent === "antigravity") return JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: text } }] });
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: text } }); // Claude Code, Codex
+}
+
+export async function main(args: string[] = []): Promise<void> {
+  const at = args.indexOf("--agent");
+  const agent = at >= 0 ? args[at + 1] : undefined;
   const notes: string[] = [];
   const emit = (text: string) => {
-    const all = [text, ...notes].filter(Boolean).join("\n\n");
-    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: all } }));
+    process.stdout.write(hookOutput(agent, [text, ...notes].filter(Boolean).join("\n\n")));
   };
 
   const pc = readPcState();
@@ -42,11 +50,11 @@ export async function main(): Promise<void> {
 
   // ---------- shared memory ----------
   if (pc.off === "memory") return emit("agent-cloud: shared memory is off on this PC (`npx agent-cloud on` turns it back on). Don't use any memory tools.");
-  let input = "";
-  for await (const chunk of process.stdin) input += String(chunk);
+  // The session's folder: `cwd` (Claude Code, Codex, Antigravity), else the first workspace (Cursor, Antigravity).
   let cwd = process.cwd();
   try {
-    cwd = (JSON.parse(input) as { cwd?: string }).cwd || cwd;
+    const input = JSON.parse(await readStdin()) as { cwd?: string; workspace_roots?: string[]; workspacePaths?: string[] };
+    cwd = input.cwd || input.workspace_roots?.[0] || input.workspacePaths?.[0] || cwd;
   } catch {
     // no or invalid input: use the process folder
   }
@@ -78,6 +86,18 @@ export async function main(): Promise<void> {
   } catch (error) {
     emit(`agent-memory: could not load memory (${(error as Error).name === "TimeoutError" ? "timed out" : "offline?"}). Call memory_context when online.`);
   }
+}
+
+/** The hook's input; gives up after a second if the agent leaves stdin open, so a session never waits on it. */
+async function readStdin(): Promise<string> {
+  if (process.stdin.isTTY) return "";
+  let input = "";
+  const read = (async () => {
+    for await (const chunk of process.stdin) input += String(chunk);
+  })();
+  await Promise.race([read, new Promise((resolve) => setTimeout(resolve, 1000).unref())]);
+  process.stdin.destroy(); // releases the pipe, so the process exits even if the agent never closes it
+  return input;
 }
 
 /** Installed skills: "auto" vendors update on their own once a day; the rest are reported. */

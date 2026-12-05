@@ -9,7 +9,7 @@ import path from "node:path";
 import { packageRoot, type Settings } from "./project.ts";
 
 export const buildDir = (project: string) => path.join(project, ".agent-cloud");
-export const configPath = (project: string) => path.join(buildDir(project), "wrangler.jsonc");
+const configPath = (project: string) => path.join(buildDir(project), "wrangler.jsonc");
 export const assetsDir = (project: string) => path.join(buildDir(project), "assets");
 
 const DEFAULT_COMPATIBILITY_DATE = "2026-11-25";

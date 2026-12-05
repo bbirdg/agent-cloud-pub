@@ -37,6 +37,12 @@ describe("sync into a fresh home", () => {
     const settings = json(".claude/settings.json");
     expect(settings.autoMemoryEnabled).toBe(false);
     expect(JSON.stringify(settings.hooks.SessionStart)).toContain(" hook");
+    // The other agents' session hooks, each in its own file and format, each telling the hook which agent asks.
+    expect(json(".codex/hooks.json").hooks.SessionStart[0].hooks[0].command).toMatch(/ hook --agent codex$/);
+    const cursorHooks = json(".cursor/hooks.json");
+    expect(cursorHooks.version).toBe(1);
+    expect(cursorHooks.hooks.sessionStart[0].command).toMatch(/ hook --agent cursor$/);
+    expect(json(".gemini/config/hooks.json")["agent-cloud"].SessionStart[0].command).toMatch(/ hook --agent antigravity$/);
     const claudeJson = json(".claude.json");
     expect(claudeJson.mcpServers["agent-memory"]).toEqual({ type: "http", url: "https://memory.example.com/mcp", headers: { Authorization: "Bearer ${AGENT_MEMORY_TOKEN}" } });
     expect(readFileSync(path.join(w.home, ".claude.json"), "utf8")).not.toContain(TOKEN);
@@ -100,6 +106,8 @@ describe("off and on (per PC)", () => {
     for (const f of [".claude/CLAUDE.md", ".codex/AGENTS.md", ".gemini/AGENTS.md", ".claude/skills/example-skill/SKILL.md", ".claude/agents/reviewer.md"]) expect(off[f]).toBeUndefined();
     expect(Object.keys(json(".claude.json").mcpServers ?? {})).toEqual([]);
     expect(json(".claude/settings.json")).toEqual({});
+    // Hooks files that held only our hook are gone, not left empty.
+    for (const f of [".codex/hooks.json", ".cursor/hooks.json", ".gemini/config/hooks.json"]) expect(existsSync(path.join(w.home, f)), f).toBe(false);
     expect(JSON.parse(readFileSync(desktopConfigPath(w.home), "utf8")).mcpServers).toEqual({});
     expect(JSON.parse(readFileSync(path.join(w.home, ".agent-cloud", "state.json"), "utf8")).off).toBe("all");
     // A sync while off keeps it off.
@@ -160,6 +168,18 @@ describe("review fixes", () => {
     expect(groups).toContainEqual(theirs);
     expect(groups).toHaveLength(2);
     expect(await run("--apply")).not.toMatch(/^(create|update|adopt|unmanaged) +claude-code:hook/m);
+  });
+
+  it("adds its hook beside the user's own Cursor hooks and takes back only its own", async () => {
+    w = await world();
+    const hooksFile = path.join(w.home, ".cursor", "hooks.json");
+    parentOf(hooksFile);
+    const theirs = { command: "./hooks/audit.sh" };
+    writeFileSync(hooksFile, JSON.stringify({ version: 1, hooks: { sessionStart: [theirs], stop: [theirs] } }));
+    await run("--apply");
+    expect(json(".cursor/hooks.json").hooks.sessionStart).toHaveLength(2);
+    await quiet(() => offOn("off", ["all", "--project", w.project, "--home", w.home]));
+    expect(json(".cursor/hooks.json")).toEqual({ version: 1, hooks: { sessionStart: [theirs], stop: [theirs] } });
   });
 
   it("off all finishes the job when run again after a run that stopped halfway", async () => {

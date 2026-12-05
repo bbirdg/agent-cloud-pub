@@ -61,7 +61,7 @@ try {
       await script(`./restore${ext}`, rest);
       break;
     case "hook":
-      await (await import(`./hook${ext}`)).main();
+      await (await import(`./hook${ext}`)).main(rest);
       break;
     case "off":
     case "on":

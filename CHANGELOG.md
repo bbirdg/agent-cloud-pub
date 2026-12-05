@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.0
+
+- Session handoff: each project can have one note, `current-work`, that agents update when they finish or pause real
+  work (what's done, what's next, open questions, under 2,000 characters). It is shown in full at the top of the
+  session start, with its age and writer, so the next session, in any agent, picks up where the last one stopped.
+- The sync also writes the session hook for Codex, Cursor and Antigravity (`~/.codex/hooks.json`,
+  `~/.cursor/hooks.json`, `~/.gemini/config/hooks.json`), answering each in the format its docs give, so they can load
+  shared memory at session start like Claude Code. The memory rules stay in every agent's rules file as the fallback,
+  for an agent version that ignores the hook. Codex runs a new hook only after you trust it once.
+- The hook gives up waiting for its input after a second, so an agent that leaves it open never stalls a session.
+- Internal cleanup: types and helpers used in only one file are no longer exported.
+
+Run `agent-cloud sync --apply` after updating: the hooks are new and the memory rules changed.
+
 ## 0.3.3
 
 - `memory_read` takes `id` for one note, like every other memory tool (`ids` still reads several). Agents that call a

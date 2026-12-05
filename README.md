@@ -96,8 +96,11 @@ See [SECURITY.md](SECURITY.md) for what agent-cloud protects against and what it
   or removes those entries, reports hand edits as conflicts, and backs up a file before its first write. Paths in
   your folder use `${home}`, so one config works for any user name; a server whose program isn't installed on a
   PC is left out there, with a warning.
-- **Session hook** (Claude Code): loads the memory index for the folder you're in, says when config changes or an
-  agent-cloud update wait to be applied, and updates the skills you marked `auto` once a day.
+- **Session hook** (Claude Code; also written for Codex, Cursor and Antigravity, with the memory rules as their
+  fallback): loads the memory index for the folder you're in, with
+  the project's handoff note (`current-work`: where the last session, in any agent, left off) on top. It also says when
+  config changes or an agent-cloud update wait to be applied, and updates the skills you marked `auto` once a day.
+  Codex runs a new hook only after you trust it once (`/hooks` in the CLI, Settings > Hooks in the app).
 - **Backup**: a GitHub Action in your private repo exports every note nightly to the `memory-backup` branch, with a
   backup-only token. Sessions warn when backups stop.
 
