@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0
+
+- Cloudflare's `cf` CLI: `setup`, `deploy` and `device` use it when it is installed, signed in, and can see the
+  database in `agent-cloud.json`. Otherwise they use Wrangler exactly as before, so nothing changes until you switch
+  (`cf auth login`). `AGENT_CLOUD_CLI=cf|wrangler` picks one. With `cf`, the memory server's `cloudflare.config.ts`
+  is generated into `.agent-cloud/cf/` from `agent-cloud.json`, like the Wrangler config; your folder needs no
+  change. A `cf` deploy never creates resources (`--no-provision`) and keeps the Worker's secrets.
+- The local development database (`device --local`) and `restore` stay on Wrangler: the local data is where it always
+  was, and `cf` has no command that runs a SQL file.
+
 ## 0.4.0
 
 - Session handoff: each project can have one note, `current-work`, that agents update when they finish or pause real

@@ -104,6 +104,26 @@ See [SECURITY.md](SECURITY.md) for what agent-cloud protects against and what it
 - **Backup**: a GitHub Action in your private repo exports every note nightly to the `memory-backup` branch, with a
   backup-only token. Sessions warn when backups stop.
 
+## Cloudflare's cf CLI or Wrangler
+
+agent-cloud talks to Cloudflare through a command-line tool. It uses Cloudflare's
+[`cf` CLI](https://developers.cloudflare.com/cf/) when `cf` is installed, signed in, and can see the database in your
+`agent-cloud.json`; otherwise it uses Wrangler, which comes with agent-cloud, exactly as before. Your folder doesn't
+change either way: both configs are generated into `.agent-cloud/` (git-ignored) from `agent-cloud.json`.
+
+To switch to `cf`, optionally:
+
+```sh
+npm install --global cf    # or npm i -D cf in your folder
+cf auth login              # cf has its own sign-in; it doesn't reuse Wrangler's
+npx agent-cloud deploy     # says "Using the cf CLI (signed in as ...)"
+```
+
+`AGENT_CLOUD_CLI=cf` or `AGENT_CLOUD_CLI=wrangler` picks one for a command (`auto`, the default, decides as above).
+Two things stay on Wrangler even with `cf`: the local development database (`device ... --local`, `restore --local`)
+and `restore`, which runs a SQL file (cf has no command for that). A remote restore therefore needs
+`npx wrangler login` once.
+
 ## Platforms
 
 CI runs the CLI and the sync on Windows, macOS and Linux (Node 22 and 24), the memory server in the Workers runtime,

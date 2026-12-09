@@ -31,7 +31,8 @@ Context7's docs search) and the nightly backup workflow. It's yours: edit anythi
 npx agent-cloud setup
 ```
 
-- A browser window asks you to allow Wrangler (Cloudflare's tool) to use your account. Allow it.
+- A browser window asks you to allow Wrangler (Cloudflare's tool) to use your account. Allow it. (If you already
+  use Cloudflare's `cf` CLI and are signed in, setup uses that instead and skips this step.)
 - Setup creates a database and a sign-in store, deploys your server and prints its address, like
   `https://agent-memory.<your-account>.workers.dev`.
 - It asks for your GitHub account id if the GitHub CLI isn't signed in. Only that account can sign in from claude.ai.

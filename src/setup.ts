@@ -4,7 +4,8 @@
  *
  *   agent-cloud setup [--domain memory.example.com] [--github-user <numeric id>] [--no-backup]
  *
- * 1. Signs Wrangler in to Cloudflare (a browser window) if it isn't yet.
+ * 1. Signs in to Cloudflare (a browser window) if it isn't yet: with the cf CLI when it is installed and signed in,
+ *    else with Wrangler (src/cloudflare-cli.ts).
  * 2. Creates the database (D1) and the sign-in store (KV), and records their ids in agent-cloud.json.
  * 3. Deploys; without a custom domain the address is your workers.dev one, recorded in agent-cloud.json.
  * 4. Sets the server's secrets: a random signing key, and the GitHub account allowed to sign in (claude.ai).
@@ -18,11 +19,11 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { chooseCli } from "./cloudflare-cli.ts";
 import { deploy } from "./deploy.ts";
 import { issue } from "./devices.ts";
 import { ask } from "./prompt.ts";
 import { readSecretsFile, readSettings, requireProject, saveSecret, type Settings, writeSettings } from "./project.ts";
-import { wrangler, writeWranglerConfig } from "./wrangler.ts";
 
 export async function main(args: string[]): Promise<void> {
   const value = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
@@ -33,23 +34,15 @@ export async function main(args: string[]): Promise<void> {
     writeSettings(project, s);
   };
   const step = (text: string) => console.log(`\n== ${text}`);
-  const cf = (a: string[], input = "") => wrangler(project, a, { config: false, input });
+  const cli = chooseCli(project, s);
+  const isCf = cli.name === "cf";
 
   step("Cloudflare sign-in");
-  // `whoami --json` exits non-zero when signed out (plain `whoami` exits 0 either way).
-  const signedIn = () => {
-    try {
-      const me = JSON.parse(cf(["whoami", "--json"])) as { loggedIn?: boolean; email?: string };
-      return me.loggedIn === false ? null : (me.email ?? "your account");
-    } catch {
-      return null;
-    }
-  };
-  let account = signedIn();
+  let account = cli.account();
   if (!account) {
-    wrangler(project, ["login"], { config: false, inherit: true });
-    account = signedIn();
-    if (!account) throw new Error("Not signed in to Cloudflare. Run `npx wrangler login` in this folder, then setup again.");
+    cli.login();
+    account = cli.account();
+    if (!account) throw new Error(`Not signed in to Cloudflare. Run \`${isCf ? "cf auth login" : "npx wrangler login"}\` in this folder, then setup again.`);
   }
   console.log(`Signed in to Cloudflare as ${account}.`);
 
@@ -58,63 +51,53 @@ export async function main(args: string[]): Promise<void> {
 
   step("Database and sign-in store");
   if (!s.memory.d1.id) {
-    let id = "";
-    try {
-      id = /"?database_id"?\s*[:=]\s*"([0-9a-f-]{36})"/.exec(cf(["d1", "create", s.memory.d1.name]))?.[1] ?? "";
-    } catch {
-      // already exists: look it up below
-    }
+    // Not created: it may exist already, so look it up.
+    let id = cli.createD1(s.memory.d1.name);
     if (!id) {
       try {
-        id = (JSON.parse(cf(["d1", "list", "--json"])) as { name: string; uuid: string }[]).find((d) => d.name === s.memory.d1.name)?.uuid ?? "";
+        id = cli.findD1(s.memory.d1.name);
       } catch {
         // reported below
       }
     }
-    if (!id) throw new Error(`Could not create or find the D1 database "${s.memory.d1.name}" (\`npx wrangler d1 list\` shows what Cloudflare has).`);
+    if (!id) throw new Error(`Could not create or find the D1 database "${s.memory.d1.name}" (\`${isCf ? "cf d1 list" : "npx wrangler d1 list"}\` shows what Cloudflare has).`);
     save({ ...s, memory: { ...s.memory, d1: { ...s.memory.d1, id } } });
   }
   console.log(`D1 database ${s.memory.d1.name}: ${s.memory.d1.id}`);
   if (!s.memory.kv.id) {
     const title = `${s.memory.worker}-oauth`;
-    let id = "";
-    try {
-      id = /"?id"?\s*[:=]\s*"([0-9a-f]{32})"/.exec(cf(["kv", "namespace", "create", title]))?.[1] ?? "";
-    } catch {
-      // already exists: look it up below
-    }
+    let id = cli.createKv(title);
     if (!id) {
       try {
-        id = (JSON.parse(cf(["kv", "namespace", "list"])) as { id: string; title: string }[]).find((n) => n.title === title || n.title.endsWith(`-${title}`))?.id ?? "";
+        id = cli.findKv(title);
       } catch {
         // reported below
       }
     }
-    if (!id) throw new Error(`Could not create or find the KV namespace "${title}" (\`npx wrangler kv namespace list\` shows what Cloudflare has).`);
+    if (!id) throw new Error(`Could not create or find the KV namespace "${title}" (\`${isCf ? "cf kv namespaces list" : "npx wrangler kv namespace list"}\` shows what Cloudflare has).`);
     save({ ...s, memory: { ...s.memory, kv: { id } } });
   }
   console.log(`KV namespace: ${s.memory.kv.id}`);
 
   step("Deploy");
-  const out = await deploy(project, s.memory.url ? s : { ...s, memory: { ...s.memory, url: "https://example.invalid" } });
+  const out = await deploy(project, s.memory.url ? s : { ...s, memory: { ...s.memory, url: "https://example.invalid" } }, { cli });
   if (!s.memory.url) {
     const url = /https:\/\/[\w.-]+\.workers\.dev/.exec(out)?.[0];
-    if (!url) throw new Error("Deployed, but Wrangler didn't print the workers.dev address. Put it in agent-cloud.json (memory.url) and run setup again.");
+    if (!url) throw new Error(`Deployed, but ${cli.name} didn't print the workers.dev address. Put it in agent-cloud.json (memory.url) and run setup again.`);
     save({ ...s, memory: { ...s.memory, url } });
-    await deploy(project, s); // again, now that the server knows its own address
+    await deploy(project, s, { cli }); // again, now that the server knows its own address
   }
 
   step("Server secrets");
-  writeWranglerConfig(project, s);
   const existing = (() => {
     try {
-      return (JSON.parse(wrangler(project, ["secret", "list"], { input: "" })) as { name: string }[]).map((x) => x.name);
+      return cli.secretNames(s);
     } catch {
       return [];
     }
   })();
   if (!existing.includes("MCP_STATE_SECRET")) {
-    wrangler(project, ["secret", "put", "MCP_STATE_SECRET"], { input: randomBytes(48).toString("base64url") });
+    cli.putSecret(s, "MCP_STATE_SECRET", randomBytes(48).toString("base64url"));
     console.log("MCP_STATE_SECRET set (a random signing key).");
   }
   if (!existing.includes("ALLOWED_GITHUB_USER_ID")) {
@@ -128,12 +111,12 @@ export async function main(args: string[]): Promise<void> {
       }
     }
     if (!/^\d+$/.test(id)) throw new Error("A GitHub account id is a number.");
-    wrangler(project, ["secret", "put", "ALLOWED_GITHUB_USER_ID"], { input: id });
+    cli.putSecret(s, "ALLOWED_GITHUB_USER_ID", id);
     console.log("ALLOWED_GITHUB_USER_ID set: only that GitHub account can sign in from claude.ai.");
   }
 
   step("This PC");
-  const d1 = (command: string) => JSON.parse(wrangler(project, ["d1", "execute", s.memory.d1.name, "--remote", "--json", "--command", command], { input: "" }));
+  const d1 = (command: string) => cli.d1(s, command);
   let token = process.env.AGENT_MEMORY_TOKEN || readSecretsFile().AGENT_MEMORY_TOKEN || "";
   if (!token) {
     token = issue(d1, os.hostname().toLowerCase(), "full");

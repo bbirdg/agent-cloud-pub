@@ -2,14 +2,15 @@
  * `agent-cloud deploy [--dry-run]`: (re)deploys your memory server.
  * 1. Bundles config/skills (shaped by config/skills-serve.json) and config/rules/global.md into the private skills
  *    file the server serves over MCP (a skill that is too large, binary or holds something like a key is skipped).
- * 2. Writes the Worker config from agent-cloud.json.
+ * 2. Writes the Worker config from agent-cloud.json, for cf or Wrangler (src/cloudflare-cli.ts picks one).
  * 3. Applies database migrations, then deploys. --dry-run only bundles and checks (no Cloudflare account needed).
  */
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { applyServeRule, globalRulesSkill, selectSkills, skillsJson, type ServeRule, type SkillInput } from "../server/src/skills-select.ts";
+import { chooseCli, type CloudflareCli } from "./cloudflare-cli.ts";
 import { readSettings, requireProject, type Settings } from "./project.ts";
-import { assetsDir, buildDir, wrangler, writeWranglerConfig } from "./wrangler.ts";
+import { assetsDir } from "./wrangler.ts";
 
 export async function main(args: string[]): Promise<void> {
   const value = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
@@ -18,22 +19,19 @@ export async function main(args: string[]): Promise<void> {
   await deploy(project, readSettings(project, { allowNoUrl: dryRun }), { dryRun });
 }
 
-export async function deploy(project: string, settings: Settings, opts: { dryRun?: boolean } = {}): Promise<string> {
+export async function deploy(project: string, settings: Settings, opts: { dryRun?: boolean; cli?: CloudflareCli } = {}): Promise<string> {
   if (!opts.dryRun && (!settings.memory.d1.id || !settings.memory.kv.id)) throw new Error("agent-cloud.json has no database yet: run `npx agent-cloud setup` first.");
   await bundleSkills(project);
+  const cli = opts.cli ?? chooseCli(project, settings);
   if (opts.dryRun) {
-    // Before setup there are no ids yet: placeholders let Wrangler bundle and check everything else.
+    // Before setup there are no ids yet: placeholders let the CLI bundle and check everything else.
     const m = settings.memory;
-    writeWranglerConfig(project, { ...settings, memory: { ...m, url: m.url || "https://example.invalid", d1: { ...m.d1, id: m.d1.id || "00000000-0000-0000-0000-000000000000" }, kv: { id: m.kv.id || "00000000000000000000000000000000" } } });
-    wrangler(project, ["deploy", "--dry-run", "--outdir", path.join(buildDir(project), "dist")], { inherit: true });
+    cli.deployDryRun({ ...settings, memory: { ...m, url: m.url || "https://example.invalid", d1: { ...m.d1, id: m.d1.id || "00000000-0000-0000-0000-000000000000" }, kv: { id: m.kv.id || "00000000000000000000000000000000" } } });
     console.log("Dry run: bundled and checked; nothing was deployed.");
     return "";
   }
-  writeWranglerConfig(project, settings);
-  wrangler(project, ["d1", "migrations", "apply", settings.memory.d1.name, "--remote"], { inherit: true, input: "y\n" });
-  const out = wrangler(project, ["deploy"], { input: "" });
-  process.stdout.write(out);
-  return out;
+  cli.applyMigrations(settings);
+  return cli.deploy(settings);
 }
 
 /** Writes the skills file the server serves; returns the served skill names. */

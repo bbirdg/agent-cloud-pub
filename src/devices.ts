@@ -11,8 +11,8 @@
  *   add --local to use the local dev database instead of the deployed one.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { chooseCli, wranglerCli } from "./cloudflare-cli.ts";
 import { readSettings, requireProject, saveSecret } from "./project.ts";
-import { wrangler, writeWranglerConfig } from "./wrangler.ts";
 
 const sql = (v: string) => `'${v.replace(/'/g, "''")}'`;
 
@@ -25,12 +25,9 @@ export async function main(args: string[]): Promise<void> {
   const value = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
   const project = requireProject(value("--project"));
   const settings = readSettings(project);
-  writeWranglerConfig(project, settings);
-  const target = args.includes("--local") ? "--local" : "--remote";
-  const d1 = (command: string) => {
-    const out = wrangler(project, ["d1", "execute", settings.memory.d1.name, target, "--json", "--command", command], { input: "" });
-    return JSON.parse(out) as { results: Record<string, unknown>[]; meta?: { changes?: number } }[];
-  };
+  // The local development database is Wrangler's (src/cloudflare-cli.ts); the deployed one goes through cf or Wrangler.
+  const cli = args.includes("--local") ? null : chooseCli(project, settings);
+  const d1 = (command: string) => (cli ? cli.d1(settings, command) : wranglerCli(project).d1Local(settings, command));
   const [action, name] = args.filter((a, i) => !a.startsWith("--") && !args[i - 1]?.match(/^--(scope|project|save-as)$/));
 
   if (action === "add" || action === "issue") {
