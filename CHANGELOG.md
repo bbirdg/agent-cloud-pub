@@ -6,7 +6,7 @@
   database in `agent-cloud.json`. Otherwise they use Wrangler exactly as before, so nothing changes until you switch
   (`cf auth login`). `AGENT_CLOUD_CLI=cf|wrangler` picks one. With `cf`, the memory server's `cloudflare.config.ts`
   is generated into `.agent-cloud/cf/` from `agent-cloud.json`, like the Wrangler config; your folder needs no
-  change. A `cf` deploy never creates resources (`--no-provision`) and keeps the Worker's secrets.
+  change. A `cf` deploy never creates resources (`--no-provision`).
 - The local development database (`device --local`) and `restore` stay on Wrangler: the local data is where it always
   was, and `cf` has no command that runs a SQL file.
 
