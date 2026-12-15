@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.1
+
+- `device revoke` says what it did on every backend. With the local development database (`--local`) it always
+  answered "No active device" even after revoking, because Wrangler's local output has no row count; it now reads
+  back the revoked device itself.
+- A revoke is recorded in the change log only when a device was actually revoked (revoking twice, or a name that
+  doesn't exist, used to record a revoke that never happened).
+
 ## 0.5.0
 
 - Cloudflare's `cf` CLI: `setup`, `deploy` and `device` use it when it is installed, signed in, and can see the

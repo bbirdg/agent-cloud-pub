@@ -53,11 +53,13 @@ export async function main(args: string[]): Promise<void> {
   }
   if (action === "revoke") {
     if (!name) throw new Error("Name the device: agent-cloud device revoke <name>");
+    // RETURNING says which device was revoked in every backend's output (Wrangler's local one has no row count), and
+    // the change is recorded only when there was one.
     const result = d1(
-      `UPDATE devices SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE name = ${sql(name)} AND revoked_at IS NULL; ` +
-        `INSERT INTO audit (actor, action, detail) VALUES ('agent-cloud', 'device-revoke', ${sql(name)});`,
+      `UPDATE devices SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE name = ${sql(name)} AND revoked_at IS NULL RETURNING name; ` +
+        `INSERT INTO audit (actor, action, detail) SELECT 'agent-cloud', 'device-revoke', ${sql(name)} WHERE changes() > 0;`,
     );
-    console.log((result[0]?.meta?.changes ?? 0) > 0 ? `Revoked "${name}". It can no longer reach memory.` : `No active device named "${name}".`);
+    console.log(result[0]?.results.length ? `Revoked "${name}". It can no longer reach memory.` : `No active device named "${name}".`);
     return;
   }
   throw new Error("Use: agent-cloud device add <name> | list | revoke <name>");

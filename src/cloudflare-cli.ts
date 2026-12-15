@@ -20,7 +20,6 @@ import { buildDir, relativePath, runNode, type RunOptions, workerSpec, wranglerB
 /** One statement's result, in the shape both `wrangler d1 execute --json` and `cf d1 query` print. */
 export interface D1Result {
   results: Record<string, unknown>[];
-  meta?: { changes?: number };
 }
 
 export interface CloudflareCli {
