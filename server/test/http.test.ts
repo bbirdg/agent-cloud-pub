@@ -114,3 +114,22 @@ describe("health", () => {
     expect(await response.text()).toBe("ok");
   });
 });
+
+describe("temporary memory pause", () => {
+  it("pauses /context and /mcp without revoking device tokens when memory_paused = 1", async () => {
+    await addDevice("pause-pc", GOOD);
+    await env.DB.prepare("INSERT INTO meta (key, value) VALUES ('memory_paused', '1') ON CONFLICT(key) DO UPDATE SET value = '1'").run();
+
+    expect((await exports.default.fetch(`${BASE}/health`)).status).toBe(200);
+
+    const ctx = await exports.default.fetch(`${BASE}/context`, { headers: { Authorization: `Bearer ${GOOD}` } });
+    expect(ctx.status).toBe(200);
+    expect(await ctx.text()).toContain("temporarily paused");
+
+    const mcp = await rpc(GOOD, "tools/list");
+    expect(mcp.status).toBe(503);
+
+    await env.DB.prepare("DELETE FROM meta WHERE key = 'memory_paused'").run();
+    expect((await rpc(GOOD, "tools/list")).status).toBe(200);
+  });
+});

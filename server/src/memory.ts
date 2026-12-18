@@ -472,6 +472,11 @@ export async function weekInMemory(db: D1Database, now = new Date()): Promise<st
   return out;
 }
 
+/** True while the owner has temporarily paused shared memory (meta key "memory_paused" = "1"). */
+export async function isMemoryPaused(db: D1Database): Promise<boolean> {
+  return (await getMeta(db, "memory_paused")) === "1";
+}
+
 export interface BackupStatus {
   lastOkAt: string | null;
   error: string | null;

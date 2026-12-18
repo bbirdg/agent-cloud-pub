@@ -17,7 +17,7 @@ import {
 import { exportIndexes, exportPage, exportProjects, recordBackup } from "./export";
 import { finishSetup, setupPage, startSetup } from "./github-app";
 import { createServer } from "./mcp";
-import { buildContext, emptyBin } from "./memory";
+import { buildContext, emptyBin, isMemoryPaused } from "./memory";
 
 const mcpHandler = createMcpHandler(createServer, { route: "/mcp" });
 
@@ -53,10 +53,16 @@ async function isDevice(request: Request, env: Env, allowed: DeviceScope[] = ["f
 
 const unauthorized = () => new Response("Unauthorized", { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
 
+const PAUSED_CONTEXT_TEXT =
+  "agent-cloud: shared memory is temporarily paused by the owner. Don't use any memory tools until it is resumed.";
+
 /** The session hook's index (read-only, so read-only devices get it too). */
 async function handleContext(request: Request, env: Env): Promise<Response> {
   const device = await isDevice(request, env, ["full", "read"]);
   if (!device) return unauthorized();
+  if (await isMemoryPaused(env.DB)) {
+    return new Response(PAUSED_CONTEXT_TEXT, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+  }
   const params = new URL(request.url).searchParams;
   const body = await buildContext(env.DB, {
     project: params.get("project") ?? undefined,
@@ -101,7 +107,16 @@ export default {
     if (pathname === "/setup/github-app/done" && request.method === "GET") return finishSetup(request, env);
     if (pathname === "/authorize") return handleAuthorize(request, env);
     if (pathname === "/callback") return handleCallback(request, env);
-    if (pathname === "/mcp" || pathname.startsWith("/.well-known/oauth-protected-resource")) {
+    if (pathname === "/mcp") {
+      if (await isMemoryPaused(env.DB)) {
+        return Response.json(
+          { error: "memory_paused", message: "Shared memory is temporarily paused by the owner." },
+          { status: 503, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+      return mcpResource.fetch(request, env, ctx);
+    }
+    if (pathname.startsWith("/.well-known/oauth-protected-resource")) {
       return mcpResource.fetch(request, env, ctx);
     }
     // Discovery, client registration, token and revocation endpoints.
